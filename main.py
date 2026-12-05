@@ -167,8 +167,11 @@ class Keeper:
         if (step >= INSURANCE_STEP and self.trades_filled == 0 and not self.pending
                 and self._n_held() == 0 and self.insurance_state == 0):
             if a == self._strongest():
-                self.insurance_state = 1
-                return self._buy(cd, INSURANCE_PCT)
+                r = self._buy(cd, INSURANCE_PCT)
+                if r is not HOLD:
+                    self.insurance_state = 1
+                    return r
+                return HOLD
         if self.insurance_state == 1 and self.qty[a] > 0 and not self._has_pending(a, "sell"):
             self.insurance_state = 2
             return self._sell_all(cd)
