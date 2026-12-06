@@ -10,8 +10,12 @@
 # ranks below every entry that traded.
 #
 # The strategy (see STRATEGY.md for the full note):
-#   - Regime gate: an asset is tradable only while its trailing 96-bar (24 h) return against BTC is above
-#     +0.5%. In a falling or flat regime the bot simply holds BTC, which is the asset the score is kept in.
+#   - Regime gate, as a z-test: an asset is tradable only while its trailing return over the last
+#     n = min(96, bars seen) bars (n >= 32) beats 0.25 standard deviations of its own bar returns scaled
+#     by sqrt(n), the threshold clamped to [+0.25%, +1.5%]. At the practice window's volatility this is
+#     the same +0.5%-over-24 h gate v1 used, generalised: quiet trends qualify earlier (the gate opens
+#     from bar 32, not bar 97), wild assets must prove more. In a falling or flat regime the bot simply
+#     holds BTC, which is the asset the score is kept in.
 #   - Momentum entry: inside the regime, buy 50% of total holdings of an asset whose trailing 32-bar
 #     (8 h) return exceeds +1.5% — well clear of the 0.6% round-trip fee — with at most two positions at
 #     once and a 4-bar cooldown after any exit, so chop cannot churn the account.
@@ -21,8 +25,10 @@
 #     the feed reports (those are the widest the ratio could have been, not traded prices).
 #   - Endgame: no new buys in the last 8 steps; a position still in its trend is held to the end, because
 #     the closing sale charges the same 0.3% as any sell — flattening early would only give up the trend.
-#   - Insurance: if no trade has filled by step 200, buy 20% of holdings of the strongest asset and sell
-#     it on the next step, so the entry always carries the one filled trade the bar requires.
+#   - Insurance: if no trade has filled by step 280, buy 20% of holdings of the strongest asset and sell
+#     it as soon as the fill is confirmed (retrying while a sell has not filled), so the entry always
+#     carries the one filled trade the bar requires — taken as late as possible, so a genuine trade
+#     anywhere in the window makes it unnecessary, and a failed sell cannot strand the position.
 #
 # The bot mirrors the replay's ledger exactly (integer pBTC everywhere, no float touches a balance): it
 # tracks its BTC balance, quantities, pending orders and each position's fill price, confirming a fill
@@ -39,15 +45,18 @@ ASSETS = ("ETH", "SOL", "RAY")
 LOOKBACK = 32          # momentum window, bars (8 h)
 ENTRY_THR = 0.015      # trailing-32 return needed to buy
 EXIT_THR = -0.004      # trailing-32 return that sells
-REGIME_L = 96          # regime window, bars (24 h)
-REGIME_THR = 0.005     # trailing-96 return needed for any entry
+GATE_MAX_N = 96        # regime window cap, bars (24 h)
+GATE_MIN_N = 32        # regime window floor: the gate opens once 32 bars are seen
+GATE_Z = 0.25          # regime hurdle in bar-return standard deviations, scaled by sqrt(n)
+GATE_THR_LO = 0.0025   # regime threshold clamp, lower
+GATE_THR_HI = 0.015    # regime threshold clamp, upper
 TRAIL = 0.025          # trailing stop under the highest close since entry
 ALLOC = 50             # percent of total holdings per position
 MAX_POS = 2            # most positions held at once
 COOLDOWN = 4           # bars after an exit before the same asset may re-enter
-NO_BUY_LAST = 8        # no new buys in the final steps
+NO_BUY_LAST = 8        # no new buys in the final steps (the insurance trade is exempt)
 N_STEPS = 288          # steps in the window
-INSURANCE_STEP = 200   # force the eligibility trade if none has filled by here
+INSURANCE_STEP = 280   # force the eligibility trade if none has filled by here
 INSURANCE_PCT = 20
 
 HOLD = {"action": "hold"}
@@ -139,6 +148,32 @@ class Keeper:
             return None
         return h[-1] / h[-1 - lookback] - 1.0
 
+    def _sigma1(self, asset):
+        """Sample standard deviation (ddof=1) of the asset's close-to-close simple returns over
+        the last GATE_MAX_N returns, or None while there are too few to mean anything."""
+        h = self.closes[asset]
+        rs = [h[i] / h[i - 1] - 1.0 for i in range(max(1, len(h) - GATE_MAX_N), len(h))]
+        if len(rs) < 8:
+            return None
+        mu = sum(rs) / len(rs)
+        return (sum((x - mu) ** 2 for x in rs) / (len(rs) - 1)) ** 0.5
+
+    def _gate_pass(self, asset):
+        """The regime gate as a z-test: the trailing return over n = min(96, bars seen) bars must
+        beat GATE_Z * sigma1 * sqrt(n), clamped to [GATE_THR_LO, GATE_THR_HI]. Needs n >= 32, so
+        the gate can open from bar 32 — a quiet, steady trend no longer waits out a full day —
+        while a falling asset (negative trailing return) never passes at any volatility."""
+        h = self.closes[asset]
+        n = min(GATE_MAX_N, len(h) - 1)
+        if n < GATE_MIN_N:
+            return False
+        s1 = self._sigma1(asset)
+        if not s1:
+            return False
+        thr = min(GATE_THR_HI, max(GATE_THR_LO, GATE_Z * s1 * n ** 0.5))
+        r = self._ret(asset, n)
+        return r is not None and r > thr
+
     def _strongest(self):
         best, best_ret = None, None
         for a in ASSETS:
@@ -163,7 +198,9 @@ class Keeper:
             return HOLD
 
         # Insurance: the bar needs one filled trade of the bot's own. If nothing has filled by
-        # INSURANCE_STEP, take a minimum-size round trip on the strongest asset.
+        # INSURANCE_STEP, take a minimum-size round trip on the strongest asset. The round trip is
+        # only done once the sell has actually filled: while the position is open the sell is
+        # (re)sent whenever none is pending, so a rejected sell cannot strand the position.
         if (step >= INSURANCE_STEP and self.trades_filled == 0 and not self.pending
                 and self._n_held() == 0 and self.insurance_state == 0):
             if a == self._strongest():
@@ -172,9 +209,13 @@ class Keeper:
                     self.insurance_state = 1
                     return r
                 return HOLD
-        if self.insurance_state == 1 and self.qty[a] > 0 and not self._has_pending(a, "sell"):
-            self.insurance_state = 2
-            return self._sell_all(cd)
+        if self.insurance_state == 1:
+            if self.qty[a] > 0:
+                if not self._has_pending(a, "sell"):
+                    return self._sell_all(cd)
+                return HOLD
+            if not self._has_pending(a) and self.trades_filled >= 2:
+                self.insurance_state = 2
 
         # Defence first: a held position is sold on broken momentum or the trailing stop.
         if self.qty[a] > 0:
@@ -198,8 +239,7 @@ class Keeper:
             return HOLD
         if ret <= ENTRY_THR:
             return HOLD
-        regime = self._ret(a, REGIME_L)
-        if regime is None or regime <= REGIME_THR:
+        if not self._gate_pass(a):
             return HOLD
         r = self._buy(cd, ALLOC)
         if r is not HOLD and self.peak_close[a] == 0:
