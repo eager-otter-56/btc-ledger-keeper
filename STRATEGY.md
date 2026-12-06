@@ -8,9 +8,16 @@ bleed against it, and to be invested only while a trend is actually paying.
 
 ## Rules the bot follows
 
-1. **Regime gate (24 h).** An asset is tradable only while its trailing 96-bar return against
-   BTC is above **+0.5%**. Below that, the answer is always hold: BTC is kept, no fee is paid,
-   and the equity curve stays flat instead of following an alt down.
+1. **Regime gate (z-test).** An asset is tradable only while its trailing return over the last
+   n = min(96, bars seen) bars beats **0.25 × σ₁ × √n**, where σ₁ is the sample standard
+   deviation of its own bar returns — the threshold clamped to [+0.25%, +1.5%], and n at least
+   32. At the practice window's volatility this reproduces v1's fixed gate (+0.5% over 24 h);
+   what changes is the generalisation: a quiet, steady trend can qualify from bar 32 instead of
+   waiting out a full day (v1's first practice fill was at step 120 for exactly this reason),
+   and a wild asset must prove proportionally more. A falling asset never passes at any
+   volatility, because the trailing return itself must be positive and large. Below the gate,
+   the answer is always hold: BTC is kept, no fee is paid, and the equity curve stays flat
+   instead of following an alt down.
 2. **Momentum entry (8 h).** Inside the regime, buy **50% of total holdings** of an asset whose
    trailing 32-bar return exceeds **+1.5%** — far enough past the 0.6% round-trip fee that a
    signal must be a real move, not noise. At most **two** positions at once.
@@ -25,20 +32,29 @@ bleed against it, and to be invested only while a trend is actually paying.
    the end on purpose: the forced closing sale charges the same 0.3% as any sell, so flattening
    early would only surrender the trend.
 6. **Insurance trade.** One filled trade of the bot's own is the bar for any prize. If nothing
-   has filled by **step 200**, the bot buys 20% of holdings of the strongest asset and sells it
-   on the next step — a minimum-size round trip that guarantees eligibility at a cost of about
-   0.12% of equity in the worst flat case.
+   has filled by **step 280**, the bot buys 20% of holdings of the strongest asset and sells it
+   as soon as the fill is confirmed, resending the sell while it has not filled — a minimum-size
+   round trip that guarantees eligibility at a cost of about 0.12% of equity in the worst flat
+   case. It is taken as late as the fill mechanics allow, so a genuine trade anywhere earlier
+   in the window makes it unnecessary, and a rejected sell cannot strand the position into the
+   forced closing sale.
 
 ## Why these numbers
 
 The parameters were chosen on plateaus, not peaks: the same configuration family was scored on
 the practice window, on the practice window reversed in time (a synthetic downtrend), and on
-hundreds of block-bootstrapped 3-day windows with up, flat and down drifts. The regime gate is
-what moves the down-regime result (median score ≈ 0.97 in a −6%-per-day drift, vs ≈ 0.91 for
-the ungated momentum bot), while the +1.5% entry keeps the flat-regime fee bleed near zero
-(median ≈ 0.99 in driftless chop). Concentration is deliberately partial — two 50% positions —
-because the three assets are strongly correlated: a third position adds fee and drawdown, not
-diversification.
+hundreds of block-bootstrapped 3-day windows with up, flat and down drifts, always as paired
+comparisons on identical windows. The regime gate is what moves the down-regime result (median
+score ≈ 0.97 in a −6%-per-day drift, vs ≈ 0.94 ungated). The z-form of the gate was adopted in
+v2 after a paired ablation (200 windows per regime): against v1's fixed 96-bar gate it gained
++0.05 of median score in +6%-per-day windows and +0.02 in +3% windows — the early-trend capture
+the fixed warmup was surrendering — while costing only ≈0.003 of median in flat and down
+windows, inside the noise floor. The gate coefficient 0.25 sits on a measured plateau
+(0.25–0.50 gave near-identical regime medians). The +1.5% entry keeps the flat-regime fee bleed
+near zero (median ≈ 0.99 in driftless chop). Concentration is deliberately partial — two 50%
+positions — because the three assets are strongly correlated: a third position adds fee and
+drawdown, not diversification; a single 100% position was measured too, and its fatter up-tail
+did not pay for its down- and flat-regime cost under paired comparison.
 
 ## The mirror
 
