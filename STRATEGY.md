@@ -18,9 +18,10 @@ bleed against it, and to be invested only while a trend is actually paying.
    volatility, because the trailing return itself must be positive and large. Below the gate,
    the answer is always hold: BTC is kept, no fee is paid, and the equity curve stays flat
    instead of following an alt down.
-2. **Momentum entry (8 h).** Inside the regime, buy **50% of total holdings** of an asset whose
+2. **Momentum entry (8 h).** Inside the regime, buy **100% of total holdings** of an asset whose
    trailing 32-bar return exceeds **+1.5%** — far enough past the 0.6% round-trip fee that a
-   signal must be a real move, not noise. At most **two** positions at once.
+   signal must be a real move, not noise. One position at a time: full concentration, chosen
+   for the prize structure (see "Why these numbers").
 3. **Hysteresis.** After any exit, the same asset cannot re-enter for **4 bars**, and the exit
    threshold (−0.4% momentum) sits well below the entry threshold (+1.5%), so sideways chop
    cannot churn the account through the fee.
@@ -51,10 +52,20 @@ v2 after a paired ablation (200 windows per regime): against v1's fixed 96-bar g
 the fixed warmup was surrendering — while costing only ≈0.003 of median in flat and down
 windows, inside the noise floor. The gate coefficient 0.25 sits on a measured plateau
 (0.25–0.50 gave near-identical regime medians). The +1.5% entry keeps the flat-regime fee bleed
-near zero (median ≈ 0.99 in driftless chop). Concentration is deliberately partial — two 50%
-positions — because the three assets are strongly correlated: a third position adds fee and
-drawdown, not diversification; a single 100% position was measured too, and its fatter up-tail
-did not pay for its down- and flat-regime cost under paired comparison.
+near zero (median ≈ 0.99 in driftless chop). Concentration was re-decided for v4 on the statistic
+the prize structure actually rewards. Only the top 3 of ~5,100 entries are paid, so the payoff is
+a step function of rank and the score distribution's upper tail — not its median — is what earns.
+An earlier version of this note rejected the single 100% position on median cost in flat/down
+regimes; three independent model reviews of that reasoning all flagged the same error (in flat
+and down windows every variant of this design finishes below the ≈0.998 passive cluster, so
+median differences there are worth exactly $0), and re-measurement on tail statistics confirmed
+them: against two 50% positions, the single 100% position wins every upper-tail statistic in
+rising regimes (up +6%/day, 200 paired windows: median 1.238 vs 1.161, p90 1.312 vs 1.281,
+p99 1.390 vs 1.359, P(score > 1.30) 14% vs 8%; up +3%/day likewise), at a cost of −0.014 flat /
+−0.023 down median in regimes that pay nothing. A 40% variant (higher floor, thinner tail) and
+a staged-entry variant (25% + confirmation add) were also built and measured; the staged entry's
+up-tail collapsed (p90 1.225, P(>1.30) 0%), and the 40% variant's floor gains sit in the same
+pay-nothing region. v4 therefore ships the tail-maximal endpoint of the measured frontier.
 
 ## The mirror
 
