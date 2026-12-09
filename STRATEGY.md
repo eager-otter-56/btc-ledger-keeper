@@ -23,9 +23,9 @@ bleed against it, and to be invested only while a trend is actually paying.
    signal must be a real move, not noise. One position at a time: full concentration, chosen
    for the prize structure (see "Why these numbers").
 3. **Hysteresis.** After any exit, the same asset cannot re-enter for **4 bars**, and the exit
-   threshold (−0.4% momentum) sits well below the entry threshold (+1.5%), so sideways chop
+   threshold (−1.5% momentum) mirrors the entry threshold (+1.5%), so sideways chop
    cannot churn the account through the fee.
-4. **Defence.** A held position is sold in full when its 32-bar momentum falls under **−0.4%**,
+4. **Defence.** A held position is sold in full when its 32-bar momentum falls under **−1.5%**,
    or when its close drops **2.5%** under the highest close since entry (trailing stop),
    whichever comes first. Stops are read off closes: the feed's high/low are the widest the
    BTC ratio could have been inside the candle, not traded prices.
@@ -66,6 +66,18 @@ p99 1.390 vs 1.359, P(score > 1.30) 14% vs 8%; up +3%/day likewise), at a cost o
 a staged-entry variant (25% + confirmation add) were also built and measured; the staged entry's
 up-tail collapsed (p90 1.225, P(>1.30) 0%), and the 40% variant's floor gains sit in the same
 pay-nothing region. v4 therefore ships the tail-maximal endpoint of the measured frontier.
+v5 changes exactly one number on top of v4: the momentum exit, from −0.4% to −1.5%. The
+asymmetry was the design's whipsaw engine — the trailing stop already caps any single
+episode's give-back at 2.5%, so the tight signal exit's reliable effect was turnover (fees
+plus re-entry lag). The change was proposed in an external design review and accepted only
+after a pre-registered paired measurement at ten times the earlier sample (2,000 windows
+per regime, including up→down and down→up transition windows): flat-regime median 0.985 →
+1.012 (paired win rate 66.5%), +3%/day median 1.102 → 1.124, and the +6%/day tail — the
+regime the prize is won in — unchanged (median 1.233 → 1.234, p99 1.399 → 1.401,
+P(> 1.30) 16.6% → 16.7%), with mean filled trades in flat windows falling from 9.1 to 4.1.
+Two sibling proposals from the same reviews (a volatility-scaled trailing stop and a
+gate-close liquidation trigger) were measured in the same run and rejected: neither moved
+the tail, and the liquidation trigger raised turnover everywhere.
 
 ## The mirror
 

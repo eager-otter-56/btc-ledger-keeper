@@ -24,7 +24,12 @@
 #     100% position ahead of two 50% positions on every upper-tail statistic in rising regimes
 #     (up +6%/day: median 1.238 vs 1.161, p99 1.390 vs 1.359, P(score > 1.30) 14% vs 8%), while its
 #     cost sits in flat/down regimes whose scores pay nothing at any rank this design can reach.
-#   - Defence: sell the whole position when the 32-bar momentum falls under -0.4%, or when the close drops
+#   - Defence: sell the whole position when the 32-bar momentum falls under -1.5% (v5: loosened from
+#     -0.4% to mirror the entry threshold — the 2.5% trailing stop already caps the give-back of any
+#     single episode, so the tighter signal exit mostly bought turnover; on 2,000 paired bootstrap
+#     windows per regime the looser exit lifted the flat-regime median from 0.985 to 1.012 and the
+#     +3%/day median from 1.102 to 1.124 while leaving the +6%/day tail unchanged, P(> 1.30) 16.6%
+#     to 16.7%), or when the close drops
 #     2.5% under the highest close since entry (a trailing stop), whichever comes first. Exits fill at the
 #     next open like everything else, so the stop is set on closes, not on the widened high/low extremes
 #     the feed reports (those are the widest the ratio could have been, not traded prices).
@@ -49,7 +54,7 @@ ASSETS = ("ETH", "SOL", "RAY")
 
 LOOKBACK = 32          # momentum window, bars (8 h)
 ENTRY_THR = 0.015      # trailing-32 return needed to buy
-EXIT_THR = -0.004      # trailing-32 return that sells
+EXIT_THR = -0.015      # trailing-32 return that sells (v5: symmetric with the entry)
 GATE_MAX_N = 96        # regime window cap, bars (24 h)
 GATE_MIN_N = 32        # regime window floor: the gate opens once 32 bars are seen
 GATE_Z = 0.25          # regime hurdle in bar-return standard deviations, scaled by sqrt(n)
