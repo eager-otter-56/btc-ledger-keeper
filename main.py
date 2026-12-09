@@ -16,9 +16,14 @@
 #     the same +0.5%-over-24 h gate v1 used, generalised: quiet trends qualify earlier (the gate opens
 #     from bar 32, not bar 97), wild assets must prove more. In a falling or flat regime the bot simply
 #     holds BTC, which is the asset the score is kept in.
-#   - Momentum entry: inside the regime, buy 50% of total holdings of an asset whose trailing 32-bar
-#     (8 h) return exceeds +1.5% — well clear of the 0.6% round-trip fee — with at most two positions at
-#     once and a 4-bar cooldown after any exit, so chop cannot churn the account.
+#   - Momentum entry: inside the regime, buy 100% of total holdings of an asset whose trailing 32-bar
+#     (8 h) return exceeds +1.5% — well clear of the 0.6% round-trip fee — one position at a time and
+#     a 4-bar cooldown after any exit, so chop cannot churn the account. Full concentration is
+#     deliberate: with only the top 3 of ~5,100 entries paid, the prize lives in the score
+#     distribution's right tail, and paired measurement (200 windows per regime) puts the single
+#     100% position ahead of two 50% positions on every upper-tail statistic in rising regimes
+#     (up +6%/day: median 1.238 vs 1.161, p99 1.390 vs 1.359, P(score > 1.30) 14% vs 8%), while its
+#     cost sits in flat/down regimes whose scores pay nothing at any rank this design can reach.
 #   - Defence: sell the whole position when the 32-bar momentum falls under -0.4%, or when the close drops
 #     2.5% under the highest close since entry (a trailing stop), whichever comes first. Exits fill at the
 #     next open like everything else, so the stop is set on closes, not on the widened high/low extremes
@@ -51,8 +56,8 @@ GATE_Z = 0.25          # regime hurdle in bar-return standard deviations, scaled
 GATE_THR_LO = 0.0025   # regime threshold clamp, lower
 GATE_THR_HI = 0.015    # regime threshold clamp, upper
 TRAIL = 0.025          # trailing stop under the highest close since entry
-ALLOC = 50             # percent of total holdings per position
-MAX_POS = 2            # most positions held at once
+ALLOC = 100            # percent of total holdings per position
+MAX_POS = 1            # most positions held at once
 COOLDOWN = 4           # bars after an exit before the same asset may re-enter
 NO_BUY_LAST = 8        # no new buys in the final steps (the insurance trade is exempt)
 N_STEPS = 288          # steps in the window
